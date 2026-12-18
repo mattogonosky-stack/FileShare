@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Shared Notepad</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js" integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7" crossorigin="anonymous"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Syne:wght@400;600;700;800&display=swap');
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -98,9 +99,28 @@
   .uploading-spinner{width:24px;height:24px;border:2px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:spin 0.7s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
   .uploading-label{font-size:11px;color:var(--text2);font-family:'DM Mono',monospace}
+  .auth-screen{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
+  .auth-screen[hidden]{display:none}
+  .auth-card{width:100%;max-width:340px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:10px}
+  .auth-card h1{font-size:18px}
+  .auth-card p{font-size:12px;color:var(--text2)}
+  .auth-card label{font-size:12px;color:var(--text2)}
+  .auth-card input{width:100%;margin-top:4px;padding:10px;border-radius:8px;border:1px solid var(--border2);background:var(--surface2);color:var(--text);font-size:14px}
+  .auth-card button{justify-content:center;padding:10px}
+  .auth-error{color:var(--danger)!important;min-height:16px}
 </style>
 </head>
 <body>
+<div class="auth-screen" id="authScreen">
+  <form class="auth-card" id="authForm" onsubmit="signIn(event)">
+    <h1>Shared Notepad</h1>
+    <p>Sign in with your HomeBase email and password.</p>
+    <label>Email<input id="authEmail" type="email" autocomplete="username" required></label>
+    <label>Password<input id="authPassword" type="password" autocomplete="current-password" required></label>
+    <p class="auth-error" id="authError" role="alert"></p>
+    <button class="pill-btn btn-accent" id="authBtn" type="submit">Sign in</button>
+  </form>
+</div>
 <div class="app">
   <div class="topbar">
     <div class="logo-dot"></div>
@@ -117,6 +137,7 @@
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
         Save
       </button>
+      <button class="pill-btn btn-ghost" onclick="signOut()">Sign out</button>
     </div>
   </div>
 
@@ -240,9 +261,56 @@ var SUPABASE_URL = 'https://yiawbwwbhwdsqymjtrfu.supabase.co';
 var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlpYXdid3diaHdkc3F5bWp0cmZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0NDYzMTQsImV4cCI6MjA5NTAyMjMxNH0._BAsgYTxjKFDaVQAM-6Ozp2fzA1IsvyFcjuS7Laj-3U';
 var BUCKET = 'notepad-files';
 
+// ── Sign-in ───────────────────────────────────────────────────────
+// Database rules only let signed-in family members use the note and files.
+var sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+var accessToken = '';
+var noteLoaded = false; // saving stays off until the note has loaded, so a failed load can't overwrite it
+var openedFor = null;
+
+function showSignIn(message) {
+  document.getElementById('authError').textContent = message || '';
+  document.getElementById('authScreen').hidden = false;
+}
+async function openFor(session) {
+  accessToken = session.access_token;
+  if (openedFor === session.user.id) { document.getElementById('authScreen').hidden = true; return; }
+  var check = await sb.rpc('is_family_member');
+  if (check.error) { showSignIn('Could not check your access. Please try again.'); return; }
+  if (!check.data) { await sb.auth.signOut({ scope: 'local' }); showSignIn('This account is not on the family list.'); return; }
+  openedFor = session.user.id;
+  document.getElementById('authScreen').hidden = true;
+  loadPeople(); loadNote(); loadFiles();
+}
+async function signIn(e) {
+  e.preventDefault();
+  var btn = document.getElementById('authBtn');
+  btn.disabled = true;
+  document.getElementById('authError').textContent = '';
+  try {
+    var result = await sb.auth.signInWithPassword({
+      email: document.getElementById('authEmail').value.trim(),
+      password: document.getElementById('authPassword').value
+    });
+    if (result.error) { showSignIn(result.error.message); return; }
+    document.getElementById('authPassword').value = '';
+    await openFor(result.data.session);
+  } catch (err) {
+    showSignIn('Could not sign in. Check your connection and try again.');
+  } finally { btn.disabled = false; }
+}
+async function signOut() {
+  clearTimeout(saveTimer);
+  if (unsaved && !(await saveNoteToSupabase()) && !confirm('Your latest changes could not be saved. Sign out anyway?')) return;
+  unsaved = false;
+  await sb.auth.signOut({ scope: 'local' });
+  location.reload();
+}
+
 // ── State ────────────────────────────────────────────────────────
 var attachedFiles = []; // [{name, size, url, path}]
 var fontSize = 13.5, saveTimer = null, nextId = 10;
+var unsaved = false;
 var lastCopiedUrl = null;
 
 var people = [];
@@ -265,6 +333,7 @@ var extColors = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────
+function esc(t){return String(t).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
 function initials(n){return n.split(' ').map(function(w){return w[0]}).join('').slice(0,2).toUpperCase()}
 function fmtSize(b){if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';return (b/1048576).toFixed(1)+' MB'}
 function getExt(n){return n.split('.').pop().toLowerCase()}
@@ -281,7 +350,8 @@ async function uploadToSupabase(file) {
     {
       method: 'POST',
       headers: {
-        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + accessToken,
+        'apikey': SUPABASE_ANON_KEY,
         'Content-Type': file.type || 'application/octet-stream',
         'x-upsert': 'false'
       },
@@ -300,13 +370,14 @@ async function uploadToSupabase(file) {
 }
 
 async function deleteFromSupabase(path) {
-  await fetch(
+  var res = await fetch(
     SUPABASE_URL + '/storage/v1/object/' + BUCKET + '/' + path,
     {
       method: 'DELETE',
-      headers: { 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { 'Authorization': 'Bearer ' + accessToken, 'apikey': SUPABASE_ANON_KEY }
     }
   );
+  if (!res.ok) throw new Error('Delete failed');
 }
 
 // ── File handling ─────────────────────────────────────────────────
@@ -372,8 +443,8 @@ function renderFiles() {
     var ext = getExt(f.name);
     var ec = extColors[ext] || {bg:'rgba(90,95,112,0.2)',c:'#9098b0'};
     return '<div class="file-row">' +
-      '<div class="file-ext" style="background:' + ec.bg + ';color:' + ec.c + '">' + ext + '</div>' +
-      '<div class="file-info"><div class="file-name">' + f.name + '</div>' +
+      '<div class="file-ext" style="background:' + ec.bg + ';color:' + ec.c + '">' + esc(ext) + '</div>' +
+      '<div class="file-info"><div class="file-name">' + esc(f.name) + '</div>' +
       '<div class="file-meta">' + fmtSize(f.size) + ' &middot; <span style="color:var(--accent2)">&#x2713; Stored in Supabase</span></div></div>' +
       '<div class="file-actions">' +
       '<button class="icon-btn cp" title="Copy shareable link" onclick="copyFileLink(' + i + ')">' +
@@ -467,7 +538,7 @@ async function addPerson() {
     var res = await fetch(SUPABASE_URL + '/rest/v1/people', {
       method: 'POST',
       headers: {
-        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + accessToken,
         'apikey': SUPABASE_ANON_KEY,
         'Content-Type': 'application/json',
         'Prefer': 'return=representation'
@@ -489,7 +560,7 @@ async function removePerson(id) {
     var res = await fetch(SUPABASE_URL + '/rest/v1/people?id=eq.' + id, {
       method: 'DELETE',
       headers: {
-        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + accessToken,
         'apikey': SUPABASE_ANON_KEY
       }
     });
@@ -504,7 +575,7 @@ async function loadPeople() {
   try {
     var res = await fetch(SUPABASE_URL + '/rest/v1/people?select=id,name,email,role&order=created_at.asc', {
       headers: {
-        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + accessToken,
         'apikey': SUPABASE_ANON_KEY
       }
     });
@@ -541,30 +612,37 @@ function exportAs(fmt) {
 function applyFmt(cmd) { document.execCommand(cmd); }
 function changeFontSize(d) { fontSize = Math.max(10,Math.min(22,fontSize+d)); document.getElementById('editor').style.fontSize = fontSize + 'px'; }
 function clearEditor() { if (!document.getElementById('editor').value) return; document.getElementById('editor').value = ''; updateWordCount(); saveNoteToSupabase(); showToast('Editor cleared'); }
-function onEdit() { updateWordCount(); setStatus('saving'); clearTimeout(saveTimer); saveTimer = setTimeout(saveNoteToSupabase, 1200); }
+function onEdit() { unsaved = true; updateWordCount(); setStatus('saving'); clearTimeout(saveTimer); saveTimer = setTimeout(saveNoteToSupabase, 1200); }
 function updateWordCount() { var text = document.getElementById('editor').value; var words = text.trim() ? text.trim().split(/\s+/).length : 0; document.getElementById('wordCount').textContent = words + ' word' + (words!==1?'s':'') + ' \u00b7 ' + text.length + ' chars'; }
-function setStatus(s) { var dot = document.getElementById('statusDot'), txt = document.getElementById('statusText'); if (s==='saving'){dot.className='status-dot saving';txt.textContent='Saving...'}else{dot.className='status-dot';txt.textContent='All changes saved'} }
+function setStatus(s) { var dot = document.getElementById('statusDot'), txt = document.getElementById('statusText'); if (s==='saving'){dot.className='status-dot saving';txt.textContent='Saving...'}else if (s==='error'){dot.className='status-dot saving';txt.textContent='Not saved. Press Save to try again.'}else{dot.className='status-dot';txt.textContent='All changes saved'} }
 function saveNote() { saveNoteToSupabase(); }
 
 async function saveNoteToSupabase() {
+  if (!noteLoaded) { setStatus('error'); showToast('The note has not loaded, so nothing was saved'); return false; }
+  unsaved = false;
   var title = document.getElementById('docTitle').value || 'Untitled Document';
   var content = document.getElementById('editor').value;
   try {
-    var res = await fetch(SUPABASE_URL + '/rest/v1/notes?id=eq.shared-note', {
+    var res = await fetch(SUPABASE_URL + '/rest/v1/notes?id=eq.shared-note&select=id', {
       method: 'PATCH',
       headers: {
-        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + accessToken,
         'apikey': SUPABASE_ANON_KEY,
         'Content-Type': 'application/json',
-        'Prefer': 'return=minimal'
+        'Prefer': 'return=representation'
       },
       body: JSON.stringify({ title: title, content: content, updated_at: new Date().toISOString() })
     });
-    if (!res.ok) throw new Error('Save failed');
-    setStatus('saved');
+    // With no permission the server answers OK but updates nothing, so check that a row came back.
+    if (!res.ok || (await res.json()).length === 0) throw new Error('Save failed');
+    if (!unsaved) setStatus('saved');
+    return true;
   } catch(e) {
-    setStatus('saved');
+    unsaved = true;
+    setStatus('error');
+    showToast('Could not save. Your text is still here.');
     console.error('Save error:', e);
+    return false;
   }
 }
 
@@ -572,23 +650,28 @@ async function loadNote() {
   try {
     var res = await fetch(SUPABASE_URL + '/rest/v1/notes?id=eq.shared-note&select=title,content', {
       headers: {
-        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + accessToken,
         'apikey': SUPABASE_ANON_KEY
       }
     });
     if (!res.ok) throw new Error('Load failed');
     var rows = await res.json();
+    if (rows.length === 0) throw new Error('Note not found');
     if (rows.length > 0) {
       document.getElementById('docTitle').value = rows[0].title || 'Untitled Document';
       document.getElementById('editor').value = rows[0].content || '';
       updateWordCount();
+      noteLoaded = true;
     }
   } catch(e) {
+    setStatus('error');
+    showToast('Could not load the note. Reload the page to try again.');
     console.error('Load note error:', e);
   }
 }
 
 document.getElementById('docTitle').addEventListener('input', function() {
+  unsaved = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNoteToSupabase, 1200);
 });
@@ -624,7 +707,6 @@ function showToast(msg) {
 }
 
 document.getElementById('emailInput').addEventListener('keydown', function(e){if(e.key==='Enter')addPerson()});
-loadPeople();
 
 // ── Load existing files from Supabase on page load ────────────────
 async function loadFiles() {
@@ -636,7 +718,8 @@ async function loadFiles() {
       {
         method: 'POST',
         headers: {
-          'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+          'Authorization': 'Bearer ' + accessToken,
+          'apikey': SUPABASE_ANON_KEY,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({ prefix: '', limit: 100, offset: 0, sortBy: { column: 'created_at', order: 'desc' } })
@@ -665,8 +748,13 @@ async function loadFiles() {
   }
 }
 
-loadNote();
-loadFiles();
+window.addEventListener('beforeunload', function(e) { if (unsaved) e.preventDefault(); });
+// Keep the token fresh, and ask for sign-in again (keeping any typed text) if the session ends.
+sb.auth.onAuthStateChange(function(event, session) {
+  if (session) accessToken = session.access_token;
+  else if (event === 'SIGNED_OUT') { accessToken = ''; showSignIn(openedFor ? 'Please sign in again.' : document.getElementById('authError').textContent); }
+});
+sb.auth.getSession().then(function(r) { if (r.data.session) openFor(r.data.session); });
 </script>
 </body>
 </html>
