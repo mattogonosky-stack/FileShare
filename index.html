@@ -128,11 +128,6 @@
       <input id="docTitle" type="text" value="Untitled Document" spellcheck="false" />
     </div>
     <div class="topbar-right">
-      <div class="avatar-stack" id="avatarStack"></div>
-      <button class="pill-btn btn-ghost" onclick="openTab('share')">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-        Share
-      </button>
       <button class="pill-btn btn-accent" onclick="saveNote()">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
         Save
@@ -177,10 +172,6 @@
 
   <div class="file-panel">
     <div class="file-panel-tabs">
-      <div class="tab" id="tab-share" onclick="openTab('share')">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-        Share
-      </div>
       <div class="tab active" id="tab-files" onclick="openTab('files')">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
         Files <span class="file-count-badge" id="fileCountBadge">0</span>
@@ -189,24 +180,6 @@
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Export
       </div>
-    </div>
-
-    <div class="tab-content" id="content-share">
-      <div class="share-row">
-        <div class="link-box" id="shareLink">No file selected — upload a file to get a shareable link</div>
-        <button class="pill-btn btn-ghost" id="copyBtn" onclick="copyLink()">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          Copy Link
-        </button>
-      </div>
-      <div class="invite-row">
-        <input class="input-field" id="emailInput" type="email" placeholder="Email address..." />
-        <select class="role-select" id="roleSelect">
-          <option>Editor</option><option>Viewer</option><option>Commenter</option>
-        </select>
-        <button class="pill-btn btn-accent" onclick="addPerson()">Invite</button>
-      </div>
-      <div class="people-list" id="peopleList"></div>
     </div>
 
     <div class="tab-content active" id="content-files">
@@ -280,7 +253,7 @@ async function openFor(session) {
   if (!check.data) { await sb.auth.signOut({ scope: 'local' }); showSignIn('This account is not on the family list.'); return; }
   openedFor = session.user.id;
   document.getElementById('authScreen').hidden = true;
-  loadPeople(); loadNote(); loadFiles();
+  loadNote(); loadFiles();
 }
 async function signIn(e) {
   e.preventDefault();
@@ -308,18 +281,10 @@ async function signOut() {
 }
 
 // ── State ────────────────────────────────────────────────────────
-var attachedFiles = []; // [{name, size, url, path}]
+var attachedFiles = []; // [{name, size, path}]
 var fontSize = 13.5, saveTimer = null, nextId = 10;
 var unsaved = false;
-var lastCopiedUrl = null;
 
-var people = [];
-var roleColors = {
-  Owner:{c:'#ffb547',bg:'rgba(255,181,71,0.15)'},
-  Editor:{c:'#4af0b0',bg:'rgba(74,240,176,0.12)'},
-  Viewer:{c:'#7c8bff',bg:'rgba(124,139,255,0.12)'},
-  Commenter:{c:'#d07cf7',bg:'rgba(208,124,247,0.12)'}
-};
 var extColors = {
   pdf:{bg:'rgba(255,90,110,0.12)',c:'#ff5a6e'},
   doc:{bg:'rgba(74,240,176,0.12)',c:'#4af0b0'},
@@ -334,7 +299,6 @@ var extColors = {
 
 // ── Helpers ───────────────────────────────────────────────────────
 function esc(t){return String(t).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
-function initials(n){return n.split(' ').map(function(w){return w[0]}).join('').slice(0,2).toUpperCase()}
 function fmtSize(b){if(b<1024)return b+' B';if(b<1048576)return (b/1024).toFixed(1)+' KB';return (b/1048576).toFixed(1)+' MB'}
 function getExt(n){return n.split('.').pop().toLowerCase()}
 
@@ -364,9 +328,7 @@ async function uploadToSupabase(file) {
     throw new Error('Upload failed: ' + err);
   }
 
-  // Build public URL
-  var publicUrl = SUPABASE_URL + '/storage/v1/object/public/' + BUCKET + '/' + path;
-  return { path: path, url: publicUrl };
+  return { path: path };
 }
 
 async function deleteFromSupabase(path) {
@@ -405,7 +367,7 @@ async function handleFiles(fileList) {
     try {
       pb.style.width = Math.round(((i) / files.length) * 100) + '%';
       var result = await uploadToSupabase(f);
-      attachedFiles.push({ name: f.name, size: f.size, url: result.url, path: result.path });
+      attachedFiles.push({ name: f.name, size: f.size, path: result.path });
       uploaded++;
     } catch (e) {
       showToast('Failed: ' + f.name);
@@ -424,9 +386,6 @@ async function handleFiles(fileList) {
   renderFiles();
   if (uploaded > 0) {
     showToast(uploaded + ' file' + (uploaded > 1 ? 's' : '') + ' uploaded to Supabase');
-    // Auto-update share link to last uploaded file
-    lastCopiedUrl = attachedFiles[attachedFiles.length - 1].url;
-    document.getElementById('shareLink').textContent = lastCopiedUrl;
   }
 
   // Reset input so same file can be re-selected
@@ -447,9 +406,6 @@ function renderFiles() {
       '<div class="file-info"><div class="file-name">' + esc(f.name) + '</div>' +
       '<div class="file-meta">' + fmtSize(f.size) + ' &middot; <span style="color:var(--accent2)">&#x2713; Stored in Supabase</span></div></div>' +
       '<div class="file-actions">' +
-      '<button class="icon-btn cp" title="Copy shareable link" onclick="copyFileLink(' + i + ')">' +
-        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
-      '</button>' +
       '<button class="icon-btn dl" title="Download" onclick="downloadFile(' + i + ')">' +
         '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
       '</button>' +
@@ -459,30 +415,25 @@ function renderFiles() {
   }).join('');
 }
 
-function copyFileLink(i) {
-  var url = attachedFiles[i].url;
-  navigator.clipboard.writeText(url).then(function() {
-    showToast('Shareable link copied!');
-    lastCopiedUrl = url;
-    document.getElementById('shareLink').textContent = url;
-  }).catch(function() {
-    // Fallback
-    var ta = document.createElement('textarea');
-    ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.appendChild(ta); ta.select();
-    document.execCommand('copy'); document.body.removeChild(ta);
-    showToast('Link copied!');
-  });
-}
-
-function downloadFile(i) {
+// Files are private, so they are fetched with the signed-in person's token rather than opened by link.
+async function downloadFile(i) {
   var f = attachedFiles[i];
-  var a = document.createElement('a');
-  a.href = f.url;
-  a.download = f.name;
-  a.target = '_blank';
-  a.click();
-  showToast('Opening ' + f.name);
+  showToast('Downloading ' + f.name);
+  try {
+    var res = await fetch(SUPABASE_URL + '/storage/v1/object/authenticated/' + BUCKET + '/' + encodeURIComponent(f.path), {
+      headers: { 'Authorization': 'Bearer ' + accessToken, 'apikey': SUPABASE_ANON_KEY }
+    });
+    if (!res.ok) throw new Error('Download failed');
+    var url = URL.createObjectURL(await res.blob());
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = f.name;
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+  } catch(e) {
+    showToast('Could not download ' + f.name);
+    console.error(e);
+  }
 }
 
 async function removeFile(i) {
@@ -492,10 +443,6 @@ async function removeFile(i) {
     attachedFiles.splice(i, 1);
     renderFiles();
     showToast('Removed ' + f.name + ' from Supabase');
-    if (attachedFiles.length === 0) {
-      lastCopiedUrl = null;
-      document.getElementById('shareLink').textContent = 'No file selected — upload a file to get a shareable link';
-    }
   } catch(e) {
     showToast('Could not delete from storage');
   }
@@ -509,84 +456,6 @@ zone.addEventListener('drop', function(e) {
   e.preventDefault(); zone.classList.remove('drag-over');
   handleFiles(e.dataTransfer.files);
 });
-
-// ── People ────────────────────────────────────────────────────────
-function renderAvatars() {
-  document.getElementById('avatarStack').innerHTML = people.slice(0, 4).map(function(p) {
-    var rc = roleColors[p.role] || roleColors.Viewer;
-    var c = p.c || rc.c, bg = p.bg || rc.bg;
-    return '<div class="avatar" title="' + p.name + '" style="background:' + bg + ';color:' + c + '">' + initials(p.name) + '</div>';
-  }).join('');
-}
-function renderPeople() {
-  document.getElementById('peopleList').innerHTML = people.map(function(p) {
-    var rc = roleColors[p.role] || roleColors.Viewer;
-    var c = p.c || rc.c, bg = p.bg || rc.bg;
-    return '<div class="person-row"><div class="person-avatar" style="background:' + bg + ';color:' + c + '">' + initials(p.name) + '</div>' +
-      '<div class="person-info"><div class="person-name">' + p.name + '</div><div class="person-email">' + p.email + '</div></div>' +
-      '<span class="role-badge" style="background:' + rc.bg + ';color:' + rc.c + '">' + p.role + '</span>' +
-      (p.role !== 'Owner' ? '<button class="remove-btn" onclick="removePerson(' + p.id + ')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' : '<div style="width:24px"></div>') +
-      '</div>';
-  }).join('');
-}
-async function addPerson() {
-  var email = document.getElementById('emailInput').value.trim();
-  var role = document.getElementById('roleSelect').value;
-  if (!email) { showToast('Enter an email'); return; }
-  var name = email.split('@')[0].replace(/[._]/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase()});
-  try {
-    var res = await fetch(SUPABASE_URL + '/rest/v1/people', {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + accessToken,
-        'apikey': SUPABASE_ANON_KEY,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=representation'
-      },
-      body: JSON.stringify({ name: name, email: email, role: role })
-    });
-    if (!res.ok) { var e = await res.json(); throw new Error(e.message || 'Insert failed'); }
-    document.getElementById('emailInput').value = '';
-    await loadPeople();
-    showToast('Invited ' + name + ' as ' + role);
-  } catch(e) {
-    if (e.message && e.message.includes('unique')) { showToast('That email is already added'); }
-    else { showToast('Could not add person'); console.error(e); }
-  }
-}
-async function removePerson(id) {
-  var person = people.find(function(p){ return p.id === id; });
-  try {
-    var res = await fetch(SUPABASE_URL + '/rest/v1/people?id=eq.' + id, {
-      method: 'DELETE',
-      headers: {
-        'Authorization': 'Bearer ' + accessToken,
-        'apikey': SUPABASE_ANON_KEY
-      }
-    });
-    if (!res.ok) throw new Error('Delete failed');
-    await loadPeople();
-    if (person) showToast('Removed ' + person.name);
-  } catch(e) {
-    showToast('Could not remove person'); console.error(e);
-  }
-}
-async function loadPeople() {
-  try {
-    var res = await fetch(SUPABASE_URL + '/rest/v1/people?select=id,name,email,role&order=created_at.asc', {
-      headers: {
-        'Authorization': 'Bearer ' + accessToken,
-        'apikey': SUPABASE_ANON_KEY
-      }
-    });
-    if (!res.ok) throw new Error('Load failed');
-    people = await res.json();
-    renderPeople();
-    renderAvatars();
-  } catch(e) {
-    console.error('Load people error:', e);
-  }
-}
 
 // ── Export ────────────────────────────────────────────────────────
 function exportAs(fmt) {
@@ -684,19 +553,6 @@ function openTab(name) {
   document.getElementById('content-' + name).classList.add('active');
 }
 
-// ── Share link ────────────────────────────────────────────────────
-function copyLink() {
-  if (!lastCopiedUrl) { showToast('Upload a file first to get a shareable link'); return; }
-  navigator.clipboard.writeText(lastCopiedUrl).then(function() {
-    var btn = document.getElementById('copyBtn');
-    btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Copied!';
-    setTimeout(function(){
-      btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy Link';
-    }, 2000);
-    showToast('Share link copied');
-  });
-}
-
 // ── Toast ─────────────────────────────────────────────────────────
 var toastTimer;
 function showToast(msg) {
@@ -705,8 +561,6 @@ function showToast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(function(){document.getElementById('toast').classList.remove('show')}, 2500);
 }
-
-document.getElementById('emailInput').addEventListener('keydown', function(e){if(e.key==='Enter')addPerson()});
 
 // ── Load existing files from Supabase on page load ────────────────
 async function loadFiles() {
@@ -733,15 +587,10 @@ async function loadFiles() {
         return {
           name: item.name.replace(/^\d+_/, ''), // strip timestamp prefix for display
           size: item.metadata ? (item.metadata.size || 0) : 0,
-          url: SUPABASE_URL + '/storage/v1/object/public/' + BUCKET + '/' + item.name,
           path: item.name
         };
       });
     renderFiles();
-    if (attachedFiles.length > 0) {
-      lastCopiedUrl = attachedFiles[0].url;
-      document.getElementById('shareLink').textContent = lastCopiedUrl;
-    }
   } catch(e) {
     list.innerHTML = '<div style="font-size:11px;color:var(--danger);font-family:\'DM Mono\',monospace;padding:8px 4px">Could not load files from Supabase</div>';
     console.error(e);
